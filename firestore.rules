@@ -1,0 +1,31 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function staff() { return signedIn() && request.auth.token.staff == true; }
+
+    match /artifacts/lt-espetos-app/public/data/produtos/{productId} {
+      allow read: if true;
+      allow write: if staff();
+    }
+
+    // Clientes precisam criar pedidos; somente funcionários podem consultar/alterar a fila.
+    match /artifacts/lt-espetos-app/public/data/pedidos/{orderId} {
+      allow create: if signedIn();
+      allow read, update, delete: if staff();
+    }
+
+    // As operações de mesa do código legado são compartilhadas entre cliente e equipe.
+    // Antes de produção, substitua por validações de campos e estados mais restritivas.
+    match /artifacts/lt-espetos-app/public/data/mesas/{tableId} {
+      allow read, create, update: if signedIn();
+      allow delete: if staff();
+    }
+
+    match /artifacts/lt-espetos-app/public/data/vendas/{saleId} {
+      allow read, write: if staff();
+    }
+
+    match /{document=**} { allow read, write: if false; }
+  }
+}
