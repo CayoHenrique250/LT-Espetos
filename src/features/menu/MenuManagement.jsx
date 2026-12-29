@@ -3,7 +3,7 @@ import React from 'react';
 export default function MenuManagement(props) {
   const { Edit3, ImageIcon, Plus, Trash2, abrirModalEditarProduto, abrirModalNovoProduto, altoContraste, formatarMoeda, produtos, setModalConfirmarExclusao, tema } = props;
   return (
-    <div role="tabpanel" aria-label="Gestão de cardápio">
+    <section aria-label="Gestão de cardápio">
                     <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
                       <h3 className="text-xl font-bold">
                         Itens Cadastrados ({produtos.length})
@@ -105,6 +105,6 @@ export default function MenuManagement(props) {
                         </tbody>
                       </table>
                     </div>
-                  </div>
+                  </section>
   );
 }

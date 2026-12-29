@@ -5,6 +5,8 @@ import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import {
   signInAnonymously,
   signInWithEmailAndPassword,
+  setPersistence,
+  browserLocalPersistence,
   signOut,
   onAuthStateChanged,
 } from 'firebase/auth';
@@ -16,6 +18,8 @@ import {
   updateDoc,
   deleteDoc,
   onSnapshot,
+  query,
+  where,
   writeBatch,
 } from 'firebase/firestore';
 import {
@@ -55,7 +59,7 @@ import {
 
 // Firebase centralizado: configuração carregada pelas variáveis VITE_*.
 import { auth, db, appId } from '../../services/firebase';
-import { TOTAL_MESAS, GRUPOS_CARDAPIO, FORMAS_PAGAMENTO, TEXTO_SIMPLES, TEXTO_COMPLETO } from '../../constants/business';
+import { TOTAL_MESAS, GRUPOS_CARDAPIO, FILTROS_CARDAPIO, FORMAS_PAGAMENTO, TEXTO_SIMPLES, TEXTO_COMPLETO } from '../../constants/business';
 import { PRODUTOS_INICIAIS } from '../../data/initialProducts';
 import { formatarMoeda, formatarHora, calcularTempoDecorrido, gerarProtocolo } from '../../utils/formatters';
 import { comprimirImagemParaBase64 } from '../../utils/image';
@@ -75,10 +79,29 @@ import ConfirmClearDialog from '../../components/feedback/ConfirmClearDialog';
 import ConfirmCloseTableDialog from '../../components/feedback/ConfirmCloseTableDialog';
 import ConfirmDeleteProductDialog from '../../components/feedback/ConfirmDeleteProductDialog';
 import ConfirmLogoutDialog from '../../components/feedback/ConfirmLogoutDialog';
+import CustomerBillDialog from '../customer/CustomerBillDialog';
 
 // ============================================================================
 // COMPONENTE PRINCIPAL
 // ============================================================================
+const lerArmazenamentoLocal = (chave, padrao) => {
+  try {
+    const valor = window.localStorage.getItem(chave);
+    return valor === null ? padrao : JSON.parse(valor);
+  } catch {
+    return padrao;
+  }
+};
+
+const criarIdSessaoCliente = () => {
+  try {
+    return window.localStorage.getItem('lt-espetos-sessao-cliente') ||
+      (window.crypto?.randomUUID ? window.crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
+  } catch {
+    return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  }
+};
+
 export default function App() {
   // --- Autenticação Firebase ---
   const [user, setUser] = useState(null);
@@ -87,6 +110,7 @@ export default function App() {
   // --- Acessibilidade ---
   const [escalaFonte, setEscalaFonte] = useState(100);
   const [altoContraste, setAltoContraste] = useState(false);
+  const [modoNoturno, setModoNoturno] = useState(() => lerArmazenamentoLocal('lt-espetos-modo-noturno', false));
   const [anuncioPolite, setAnuncioPolite] = useState('');
   const [anuncioAssertive, setAnuncioAssertive] = useState('');
 
@@ -95,9 +119,10 @@ export default function App() {
 
   // --- Navegação e Acesso Restrito da Loja ---
   const [modoSistema, setModoSistema] = useState('cliente'); // 'cliente' | 'loja'
+  const [comandaAberta, setComandaAberta] = useState(false)
   const [lojaAutenticada, setLojaAutenticada] = useState(false);
   const [abaLoja, setAbaLoja] = useState('cozinha'); // 'cozinha' | 'garcom' | 'cardapio' | 'admin'
-  const [grupoSelecionado, setGrupoSelecionado] = useState('Produtos');
+  const [grupoSelecionado, setGrupoSelecionado] = useState('Todos');
   const [buscaCardapio, setBuscaCardapio] = useState('');
 
   // --- Login Administrativo + Proteção contra Força Bruta ---
@@ -117,9 +142,10 @@ export default function App() {
 
   // --- Área do Cliente (Seleção Simples/Completo + Carrinho) ---
   const [versoesSelecionadas, setVersoesSelecionadas] = useState({}); // { [produtoId]: 'simples' | 'completo' }
-  const [carrinho, setCarrinho] = useState([]);
-  const [numeroMesaCliente, setNumeroMesaCliente] = useState('');
-  const [nomeCliente, setNomeCliente] = useState('');
+  const [carrinho, setCarrinho] = useState(() => lerArmazenamentoLocal('lt-espetos-carrinho', []));
+  const [numeroMesaCliente, setNumeroMesaCliente] = useState(() => lerArmazenamentoLocal('lt-espetos-mesa', ''));
+  const [nomeCliente, setNomeCliente] = useState(() => lerArmazenamentoLocal('lt-espetos-cliente', ''));
+  const [sessaoClienteId] = useState(() => criarIdSessaoCliente());
   const [erroPedido, setErroPedido] = useState('');
   const [pedidoConfirmadoInfo, setPedidoConfirmadoInfo] = useState(null);
   const [enviandoPedido, setEnviandoPedido] = useState(false);
@@ -157,6 +183,7 @@ export default function App() {
   const agora = useCurrentTime(30000);
   const inputNomeProdutoRef = useRef(null);
   const inputFileRef = useRef(null);
+  const statusPedidosAnteriorRef = useRef({});
 
   // --- Anúncios para Leitores de Tela + Toasts ---
   const anunciar = useCallback((mensagem, urgente = false) => {
@@ -180,6 +207,10 @@ export default function App() {
     },
     [anunciar]
   );
+
+  const dispensarToasts = useCallback(() => {
+    setToasts([]);
+  }, []);
 
   // ============================================================================
   // EFEITO: IDIOMA PT-BR, FONTES ARTESANAIS, RELÓGIO E VLIBRAS
@@ -218,6 +249,19 @@ export default function App() {
 
   }, []);
 
+  // Mantém a comanda em rascunho e a identificação do cliente após atualizar a página.
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('lt-espetos-carrinho', JSON.stringify(carrinho));
+      window.localStorage.setItem('lt-espetos-mesa', JSON.stringify(numeroMesaCliente));
+      window.localStorage.setItem('lt-espetos-cliente', JSON.stringify(nomeCliente));
+      window.localStorage.setItem('lt-espetos-sessao-cliente', sessaoClienteId);
+      window.localStorage.setItem('lt-espetos-modo-noturno', JSON.stringify(modoNoturno));
+    } catch (err) {
+      console.warn('Não foi possível salvar as preferências locais:', err);
+    }
+  }, [carrinho, numeroMesaCliente, nomeCliente, sessaoClienteId, modoNoturno]);
+
   // Contador do bloqueio de força bruta no login
   useEffect(() => {
     if (!bloqueadoAte) return;
@@ -246,6 +290,8 @@ export default function App() {
         setModalConfirmarFechamentoMesa(false);
         setModalConfirmarExclusao(null);
         setModalConfirmarLogout(false);
+        setComandaAberta(false);
+        setToasts([]);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -258,6 +304,83 @@ export default function App() {
     }
   }, [modalProdutoAberto]);
 
+  // Gerenciamento de foco para diálogos: foco inicial, contenção por Tab e
+  // restauração do foco ao elemento que abriu o modal.
+  useEffect(() => {
+    const algumModalAberto = Boolean(
+      modalProdutoAberto ||
+      modalConfirmarEnvio ||
+      modalConfirmarLimparComanda ||
+      modalConfirmarFechamentoMesa ||
+      modalConfirmarExclusao ||
+      modalConfirmarLogout ||
+      comandaAberta
+    );
+    if (!algumModalAberto) return undefined;
+
+    const elementoAnterior = document.activeElement;
+    const overflowAnterior = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const localizarFoco = () => {
+      const dialogo = document.querySelector('[role="dialog"][aria-modal="true"]');
+      if (!dialogo) return null;
+      const seletores = [
+        'a[href]:not([tabindex="-1"])',
+        'button:not([disabled]):not([tabindex="-1"])',
+        'input:not([disabled]):not([tabindex="-1"])',
+        'select:not([disabled]):not([tabindex="-1"])',
+        'textarea:not([disabled]):not([tabindex="-1"])',
+        '[tabindex]:not([tabindex="-1"])',
+      ].join(',');
+      return { dialogo, focaveis: [...dialogo.querySelectorAll(seletores)] };
+    };
+
+    const frame = window.requestAnimationFrame(() => {
+      const encontrados = localizarFoco();
+      if (!encontrados) return;
+      const campoNomeProduto = encontrados.dialogo.querySelector('#prod-nome');
+      (campoNomeProduto || encontrados.focaveis[0] || encontrados.dialogo).focus?.();
+    });
+
+    const conterTab = (evento) => {
+      if (evento.key !== 'Tab') return;
+      const encontrados = localizarFoco();
+      if (!encontrados || encontrados.focaveis.length === 0) {
+        evento.preventDefault();
+        return;
+      }
+      const { focaveis } = encontrados;
+      const primeiro = focaveis[0];
+      const ultimo = focaveis[focaveis.length - 1];
+      if (evento.shiftKey && document.activeElement === primeiro) {
+        evento.preventDefault();
+        ultimo.focus();
+      } else if (!evento.shiftKey && document.activeElement === ultimo) {
+        evento.preventDefault();
+        primeiro.focus();
+      }
+    };
+
+    document.addEventListener('keydown', conterTab);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      document.removeEventListener('keydown', conterTab);
+      document.body.style.overflow = overflowAnterior;
+      if (elementoAnterior?.isConnected && typeof elementoAnterior.focus === 'function') {
+        elementoAnterior.focus({ preventScroll: true });
+      }
+    };
+  }, [
+    modalProdutoAberto,
+    modalConfirmarEnvio,
+    modalConfirmarLimparComanda,
+    modalConfirmarFechamentoMesa,
+    modalConfirmarExclusao,
+    modalConfirmarLogout,
+    comandaAberta,
+  ]);
+
   // ============================================================================
   // FIREBASE: AUTENTICAÇÃO E LISTENERS EM TEMPO REAL
   // ============================================================================
@@ -265,12 +388,24 @@ export default function App() {
     const unsub = onAuthStateChanged(auth, async (currentUser) => {
       try {
         if (!currentUser) {
+          await setPersistence(auth, browserLocalPersistence);
           await signInAnonymously(auth);
           return;
         }
+
         setUser(currentUser);
         if (currentUser.isAnonymous) {
           setLojaAutenticada(false);
+          setModoSistema('cliente');
+        } else {
+          const tokenResult = await currentUser.getIdTokenResult(true);
+          if (tokenResult.claims.staff === true) {
+            setLojaAutenticada(true);
+            setModoSistema('loja');
+          } else {
+            await signOut(auth);
+            return;
+          }
         }
         setCarregando(false);
       } catch (err) {
@@ -365,8 +500,12 @@ export default function App() {
       (err) => console.error('Erro ao carregar mesas:', err)
     );
 
+    const consultaPedidos = user.isAnonymous
+      ? query(colPedidos, where('clienteUid', '==', user.uid))
+      : colPedidos;
+
     const unsubPedidos = onSnapshot(
-      colPedidos,
+      consultaPedidos,
       (snap) => {
         const lista = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
         lista.sort((a, b) => (a.criadoEm || 0) - (b.criadoEm || 0));
@@ -393,6 +532,35 @@ export default function App() {
     };
   }, [user, lojaAutenticada]);
 
+  // Notifica o cliente em tela cheia quando a cozinha muda o status de um pedido da sua mesa.
+  useEffect(() => {
+    const statusAtualizados = {};
+    pedidos.forEach((pedido) => {
+      const statusAnterior = statusPedidosAnteriorRef.current[pedido.id];
+      const pertenceAComanda =
+        Number(pedido.mesa) === Number(numeroMesaCliente) &&
+        (pedido.sessaoClienteId
+          ? pedido.sessaoClienteId === sessaoClienteId
+          : (pedido.clienteNome || '').trim().toLowerCase() === nomeCliente.trim().toLowerCase());
+
+      if (
+        statusAnterior &&
+        statusAnterior !== pedido.status &&
+        pertenceAComanda &&
+        modoSistema === 'cliente'
+      ) {
+        const mensagem = pedido.status === 'Pronto'
+          ? `Seu pedido ${pedido.protocolo || ''} está pronto! Pode retirar quando desejar.`
+          : pedido.status === 'Em Preparo'
+          ? `Seu pedido ${pedido.protocolo || ''} começou a ser preparado.`
+          : `O status do pedido ${pedido.protocolo || ''} foi atualizado para ${pedido.status}.`;
+        mostrarToast(mensagem);
+      }
+      statusAtualizados[pedido.id] = pedido.status;
+    });
+    statusPedidosAnteriorRef.current = statusAtualizados;
+  }, [pedidos, numeroMesaCliente, nomeCliente, sessaoClienteId, modoSistema, mostrarToast]);
+
   // ============================================================================
   // LÓGICA DE LOGIN DA LOJA
   // ============================================================================
@@ -408,6 +576,7 @@ export default function App() {
     }
 
     try {
+      await setPersistence(auth, browserLocalPersistence);
       const credential = await signInWithEmailAndPassword(
         auth,
         loginEmail.trim(),
@@ -424,6 +593,7 @@ export default function App() {
 
       setUser(credential.user);
       setLojaAutenticada(true);
+      setModoSistema('loja');
       setTentativasFalhas(0);
       setLoginSenha('');
       mostrarToast('Acesso autorizado! Bem-vindo ao Painel da Loja.');
@@ -553,6 +723,27 @@ export default function App() {
     [carrinho]
   );
 
+  // Histórico de pedidos da sessão atual: continua visível após o envio e após recarregar a página.
+  const pedidosDaComanda = useMemo(() => {
+    const mesaAtual = Number(numeroMesaCliente);
+    if (!mesaAtual) return [];
+    return pedidos.filter((pedido) => {
+      if (Number(pedido.mesa) !== mesaAtual) return false;
+      if (pedido.sessaoClienteId) return pedido.sessaoClienteId === sessaoClienteId;
+      return (pedido.clienteNome || '').trim().toLowerCase() === nomeCliente.trim().toLowerCase();
+    });
+  }, [pedidos, numeroMesaCliente, sessaoClienteId, nomeCliente]);
+
+  const totalPedidosComanda = useMemo(
+    () => pedidosDaComanda.reduce((total, pedido) => total + (Number(pedido.total) || 0), 0),
+    [pedidosDaComanda]
+  );
+  const totalComanda = totalPedidosComanda + totalCarrinho;
+  const contagemComanda = pedidosDaComanda.reduce(
+    (total, pedido) => total + (pedido.itens || []).reduce((soma, item) => soma + Number(item.quantidade || 0), 0),
+    0
+  ) + totalItensCarrinho;
+
   // Valida antes de abrir o Modal de Confirmação de Envio
   const solicitarConfirmacaoEnvio = (e) => {
     e.preventDefault();
@@ -605,14 +796,18 @@ export default function App() {
         numero: numMesa,
         status: 'ocupada',
         clienteNome: nomeLimpo,
+        clienteUid: user.uid,
+        sessaoClienteId,
         atualizadoEm: agoraTs,
-      });
+      }, { merge: true });
 
       const colPedidos = collection(db, 'artifacts', appId, 'public', 'data', 'pedidos');
       await addDoc(colPedidos, {
         protocolo,
         mesa: numMesa,
         clienteNome: nomeLimpo,
+        clienteUid: user.uid,
+        sessaoClienteId,
         itens: carrinho.map((i) => ({
           id: i.id,
           nome: i.nome,
@@ -942,7 +1137,7 @@ export default function App() {
   const produtosFiltrados = useMemo(() => {
     const termo = buscaCardapio.trim().toLowerCase();
     return produtos.filter((p) => {
-      if (p.grupo !== grupoSelecionado) return false;
+      if (grupoSelecionado !== 'Todos' && p.grupo !== grupoSelecionado) return false;
       if (!termo) return true;
       return (
         (p.nome || '').toLowerCase().includes(termo) ||
@@ -960,32 +1155,37 @@ export default function App() {
         bgCard: 'bg-black border-2 border-yellow-400 text-white',
         bgHeader: 'bg-black border-b-2 border-yellow-400 text-white',
         textoSuave: 'text-yellow-300',
-        botaoPrimario:
-          'bg-yellow-400 text-black font-bold hover:bg-yellow-300 border-2 border-yellow-400',
-        botaoSecundario:
-          'bg-black text-yellow-400 border-2 border-yellow-400 hover:bg-yellow-400 hover:text-black font-semibold',
-        input:
-          'bg-black text-white border-2 border-yellow-400 placeholder-gray-400',
+        botaoPrimario: 'bg-yellow-400 text-black font-bold hover:bg-yellow-300 border-2 border-yellow-400',
+        botaoSecundario: 'bg-black text-yellow-400 border-2 border-yellow-400 hover:bg-yellow-400 hover:text-black font-semibold',
+        input: 'bg-black text-white border-2 border-yellow-400 placeholder-gray-400',
         comanda: 'bg-black border-2 border-dashed border-yellow-400 text-white',
+      }
+    : modoNoturno
+    ? {
+        bgPagina: 'bg-[#171311] text-[#F5EEE5]',
+        bgCard: 'bg-[#27211D] border border-[#514238] text-[#F5EEE5] shadow-sm',
+        bgHeader: 'bg-[#100D0B] text-[#F5EEE5] border-b-2 border-[#9A1C1C]',
+        textoSuave: 'text-[#C7B7A5]',
+        botaoPrimario: 'bg-[#9A1C1C] text-white font-semibold hover:bg-[#7F1515] shadow-sm',
+        botaoSecundario: 'bg-[#382F29] text-[#F5EEE5] border border-[#665545] hover:bg-[#493C32] font-semibold',
+        input: 'bg-[#211B17] text-white border border-[#665545] placeholder-[#B7A797]',
+        comanda: 'bg-[#211B17] border-2 border-dashed border-[#C26D1F]/70 text-[#F5EEE5] shadow-md',
       }
     : {
         bgPagina: 'bg-[#FAF6EE] text-[#181412]',
         bgCard: 'bg-white border border-[#E5DAC8] text-[#181412] shadow-sm',
         bgHeader: 'bg-[#181412] text-[#FAF6EE] border-b-2 border-[#9A1C1C]',
         textoSuave: 'text-[#574D46]',
-        botaoPrimario:
-          'bg-[#9A1C1C] text-[#FAF6EE] font-semibold hover:bg-[#7F1515] shadow-sm',
-        botaoSecundario:
-          'bg-[#F2E9DA] text-[#181412] border border-[#D8C8B0] hover:bg-[#E7D9C3] font-semibold',
-        input:
-          'bg-white text-[#181412] border border-[#CFC1AC] placeholder-[#7A6E65]',
-        comanda:
-          'bg-[#FFFDF8] border-2 border-dashed border-[#C26D1F]/60 text-[#181412] shadow-md',
+        botaoPrimario: 'bg-[#9A1C1C] text-[#FAF6EE] font-semibold hover:bg-[#7F1515] shadow-sm',
+        botaoSecundario: 'bg-[#F2E9DA] text-[#181412] border border-[#D8C8B0] hover:bg-[#E7D9C3] font-semibold',
+        input: 'bg-white text-[#181412] border border-[#CFC1AC] placeholder-[#7A6E65]',
+        comanda: 'bg-[#FFFDF8] border-2 border-dashed border-[#C26D1F]/60 text-[#181412] shadow-md',
       };
+
 
   
   // Dependências explicitamente entregues às telas e componentes de interface.
-  const viewProps = { AlertTriangle, Banknote, BarChart3, Check, CheckCircle2, ChefHat, ClipboardList, Clock, Coffee, Contrast, CreditCard, Edit3, Eye, EyeOff, FORMAS_PAGAMENTO, GRUPOS_CARDAPIO, ImageIcon, Lock, LogOut, LogoLtEspetos, Minus, Plus, QrCode, Receipt, Search, ShieldCheck, ShoppingBag, Soup, TEXTO_COMPLETO, TEXTO_SIMPLES, TOTAL_MESAS, Trash2, TrendingUp, Type, Upload, Users, Utensils, X, abaLoja, abrirModalEditarProduto, abrirModalNovoProduto, adicionarAoCarrinho, agora, alterarQuantidadeCarrinho, altoContraste, anunciar, avancarStatusPedido, bloqueadoAte, buscaCardapio, calcularTempoDecorrido, carrinho, confirmarEnvioPedidoCozinha, confirmarFechamentoMesa, confirmarLogout, confirmarRemocaoProduto, dadosSemana, enviandoPedido, erroFormProduto, erroLogin, erroPagamento, erroPedido, finalizandoMesa, formProduto, formaPagamento, formatarHora, formatarMoeda, grupoSelecionado, handleLoginLoja, handleUploadImagem, inputFileRef, inputNomeProdutoRef, loginEmail, loginSenha, mesaSelecionadaGarcom, mesas, modalConfirmarExclusao, modoSistema, mostrarSenha, mostrarToast, nomeCliente, numeroMesaCliente, obterVersaoProduto, pedidoConfirmadoInfo, pedidos, pedidosDaMesaSelecionada, processandoImagem, produtoEditando, produtos, produtosFiltrados, salvarProduto, segundosRestantes, setAbaLoja, setAltoContraste, setBuscaCardapio, setCarrinho, setErroPagamento, setErroPedido, setEscalaFonte, setFormProduto, setFormaPagamento, setGrupoSelecionado, setLoginEmail, setLoginSenha, setMesaSelecionadaGarcom, setModalConfirmarEnvio, setModalConfirmarExclusao, setModalConfirmarFechamentoMesa, setModalConfirmarLimparComanda, setModalConfirmarLogout, setModalProdutoAberto, setModoSistema, setMostrarSenha, setNomeCliente, setNumeroMesaCliente, setPedidoConfirmadoInfo, setValorRecebido, setVersoesSelecionadas, solicitarConfirmacaoEnvio, solicitarConfirmacaoFechamentoMesa, tema, toasts, totalCarrinho, totalItensCarrinho, totalMesaSelecionada, trocoCalculado, valorRecebido, valorRecebidoNum };
+  const viewProps = { dispensarToasts, AlertTriangle, Banknote, BarChart3, Check, CheckCircle2, ChefHat, ClipboardList, Clock, Coffee, Contrast, CreditCard, Edit3, Eye, EyeOff, FILTROS_CARDAPIO, FORMAS_PAGAMENTO, GRUPOS_CARDAPIO, ImageIcon, Lock, LogOut, LogoLtEspetos, Minus, Plus, QrCode, Receipt, Search, ShieldCheck, ShoppingBag, Soup, TEXTO_COMPLETO, TEXTO_SIMPLES, TOTAL_MESAS, Trash2, TrendingUp, Type, Upload, Users, Utensils, X, abaLoja, abrirModalEditarProduto, abrirModalNovoProduto, adicionarAoCarrinho, agora, alterarQuantidadeCarrinho, altoContraste, modoNoturno, anunciar, avancarStatusPedido, bloqueadoAte, buscaCardapio, calcularTempoDecorrido, carrinho, comandaAberta, contagemComanda, pedidosDaComanda, totalComanda, confirmarEnvioPedidoCozinha, confirmarFechamentoMesa, confirmarLogout, confirmarRemocaoProduto, dadosSemana, enviandoPedido, erroFormProduto, erroLogin, erroPagamento, erroPedido, finalizandoMesa, formProduto, formaPagamento, formatarHora, formatarMoeda, grupoSelecionado, handleLoginLoja, handleUploadImagem, inputFileRef, inputNomeProdutoRef, loginEmail, loginSenha, mesaSelecionadaGarcom, mesas, modalConfirmarExclusao, modoSistema, mostrarSenha, mostrarToast, nomeCliente, numeroMesaCliente, obterVersaoProduto, pedidoConfirmadoInfo, pedidos, pedidosDaMesaSelecionada, processandoImagem, produtoEditando, produtos, produtosFiltrados, salvarProduto, segundosRestantes, setAbaLoja, setAltoContraste, setModoNoturno, setComandaAberta, setBuscaCardapio, setCarrinho, setErroPagamento, setErroPedido, setEscalaFonte, setFormProduto, setFormaPagamento, setGrupoSelecionado, setLoginEmail, setLoginSenha, setMesaSelecionadaGarcom, setModalConfirmarEnvio, setModalConfirmarExclusao, setModalConfirmarFechamentoMesa, setModalConfirmarLimparComanda, setModalConfirmarLogout, setModalProdutoAberto, setModoSistema, setMostrarSenha, setNomeCliente, setNumeroMesaCliente, setPedidoConfirmadoInfo, setValorRecebido, setVersoesSelecionadas, solicitarConfirmacaoEnvio, solicitarConfirmacaoFechamentoMesa, tema, toasts, totalCarrinho, totalItensCarrinho, totalMesaSelecionada, trocoCalculado, valorRecebido, valorRecebidoNum };
 
 return (
     <div
@@ -1004,7 +1204,7 @@ return (
       </div>
 
       {/* TOASTS ACESSÍVEIS */}
-      <ToastViewport {...viewProps} />
+      <ToastViewport {...viewProps} onDismiss={dispensarToasts} />
 
       {/* BARRA DE ACESSIBILIDADE FIXA NO TOPO */}
       <AccessibilityBar {...viewProps} />
@@ -1045,6 +1245,19 @@ return (
       {/* ====================================================================
           MODAL: CADASTRO / EDIÇÃO DE PRODUTO (UPLOAD DE IMAGEM + COMPOSTO)
           ==================================================================== */}
+      {comandaAberta && modoSistema === 'cliente' && (
+        <CustomerBillDialog
+          pedidos={pedidosDaComanda}
+          carrinho={carrinho}
+          mesa={numeroMesaCliente}
+          cliente={nomeCliente}
+          totalComanda={totalComanda}
+          formatarMoeda={formatarMoeda}
+          onClose={() => setComandaAberta(false)}
+          tema={tema}
+        />
+      )}
+
       {modalProdutoAberto && (
         <ProductModal {...viewProps} />
       )}
@@ -1075,7 +1288,7 @@ return (
       )}
 
       {/* RODAPÉ */}
-      <AppFooter altoContraste={altoContraste} />
+      <AppFooter altoContraste={altoContraste} modoSistema={modoSistema} setModoSistema={setModoSistema} />
 
       {/* WIDGET OFICIAL DO VLIBRAS */}
       <div vw="true" className="enabled">

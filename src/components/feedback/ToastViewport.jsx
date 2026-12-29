@@ -1,28 +1,36 @@
 import React from 'react';
+import { AlertCircle, CheckCircle2 } from 'lucide-react';
 
-export default function ToastViewport(props) {
-  const { CheckCircle2, altoContraste, toasts } = props;
+export default function ToastViewport({ altoContraste, toasts = [], onDismiss }) {
+  if (toasts.length === 0) return null;
+  const toast = toasts[toasts.length - 1];
+  const erro = toast.tipo === 'erro';
+
   return (
     <div
-            aria-live="polite"
-            className="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full px-4 sm:px-0 pointer-events-none"
-          >
-            {toasts.map((t) => (
-              <div
-                key={t.id}
-                role="status"
-                className={`pointer-events-auto rounded-xl px-4 py-3 shadow-lg border flex items-center gap-2.5 text-sm font-semibold ${
-                  altoContraste
-                    ? 'bg-yellow-400 text-black border-white'
-                    : t.tipo === 'erro'
-                    ? 'bg-[#9A1C1C] text-white border-red-900'
-                    : 'bg-[#181412] text-[#FAF6EE] border-[#C26D1F]'
-                }`}
-              >
-                <CheckCircle2 className="w-5 h-5 shrink-0 text-[#F59E0B]" aria-hidden="true" />
-                <span>{t.mensagem}</span>
-              </div>
-            ))}
-          </div>
+      aria-live={erro ? 'assertive' : 'polite'}
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 p-5 cursor-pointer"
+      onClick={() => onDismiss?.()}
+      aria-label="Fechar aviso"
+    >
+      <div
+        role={erro ? 'alert' : 'status'}
+        onClick={(event) => event.stopPropagation()}
+        className={`cursor-default w-full max-w-xl rounded-2xl border-2 px-6 py-8 sm:px-10 sm:py-10 text-center shadow-2xl animate-[fadeIn_.2s_ease-out] ${
+          altoContraste
+            ? 'bg-black border-yellow-400 text-yellow-200'
+            : erro
+            ? 'bg-white border-[#9A1C1C] text-[#7F1515]'
+            : 'bg-[#181412] border-[#C26D1F] text-[#FAF6EE]'
+        }`}
+      >
+        {erro ? (
+          <AlertCircle className="h-12 w-12 mx-auto mb-4" aria-hidden="true" />
+        ) : (
+          <CheckCircle2 className="h-12 w-12 mx-auto mb-4 text-[#C26D1F]" aria-hidden="true" />
+        )}
+        <p className="text-lg sm:text-xl font-bold leading-relaxed">{toast.mensagem}</p>
+      </div>
+    </div>
   );
 }

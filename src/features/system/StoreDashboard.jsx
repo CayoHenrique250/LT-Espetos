@@ -35,8 +35,8 @@ export default function StoreDashboard(props) {
     
                 {/* ABAS DA LOJA */}
                 <div
-                  role="tablist"
-                  aria-label="Seções do painel da loja"
+                  role="group"
+                  aria-label="Navegar pelas áreas do painel da loja"
                   className="flex flex-wrap gap-2 border-b border-current/15 pb-3"
                 >
                   {[
@@ -51,8 +51,7 @@ export default function StoreDashboard(props) {
                       <button
                         key={aba.id}
                         type="button"
-                        role="tab"
-                        aria-selected={ativo}
+                        aria-pressed={ativo}
                         onClick={() => {
                           setAbaLoja(aba.id);
                           anunciar(`Aba ${aba.label} aberta.`);

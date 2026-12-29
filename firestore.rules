@@ -9,10 +9,12 @@ service cloud.firestore {
       allow write: if staff();
     }
 
-    // Clientes precisam criar pedidos; somente funcionários podem consultar/alterar a fila.
     match /artifacts/lt-espetos-app/public/data/pedidos/{orderId} {
-      allow create: if signedIn();
-      allow read, update, delete: if staff();
+      // O cliente pode criar pedidos associados ao UID da sessão anônima atual.
+      allow create: if signedIn() && request.resource.data.clienteUid == request.auth.uid;
+      // A cozinha/equipe visualiza toda a fila; o cliente consulta apenas os seus documentos.
+      allow read: if staff() || (signedIn() && resource.data.clienteUid == request.auth.uid);
+      allow update, delete: if staff();
     }
 
     // As operações de mesa do código legado são compartilhadas entre cliente e equipe.

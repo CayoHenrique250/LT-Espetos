@@ -1,66 +1,50 @@
 import React from 'react';
+import { Receipt } from 'lucide-react';
+import LogoLtEspetos from '../brand/LogoLtEspetos';
 
-export default function AppHeader(props) {
-  const { Lock, LogoLtEspetos, Utensils, altoContraste, anunciar, modoSistema, setModoSistema, tema } = props;
+export default function AppHeader({
+  tema,
+  altoContraste,
+  modoSistema,
+  setComandaAberta,
+  contagemComanda = 0,
+}) {
   return (
-    <header className={`${tema.bgHeader} sticky top-0 z-30 shadow-md`}>
-            <div className="max-w-7xl mx-auto px-4 py-3.5 flex flex-col sm:flex-row items-center justify-between gap-4">
-              <div className="flex items-center gap-3">
-                <LogoLtEspetos altoContraste={altoContraste} />
-                <div>
-                  <h1
-                    className="text-2xl font-extrabold tracking-tight leading-none"
-                    style={{ fontFamily: "'Fraunces', Georgia, serif" }}
-                  >
-                    LT Espetos
-                  </h1>
-              
-                </div>
-              </div>
-    
-              <nav
-                aria-label="Navegação principal"
-                className="flex items-center gap-2 w-full sm:w-auto justify-center"
-              >
-                <button
-                  type="button"
-                  onClick={() => {
-                    setModoSistema('cliente');
-                    anunciar('Área do Cliente selecionada.');
-                  }}
-                  aria-current={modoSistema === 'cliente' ? 'page' : undefined}
-                  className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
-                    modoSistema === 'cliente'
-                      ? altoContraste
-                        ? 'bg-yellow-400 text-black'
-                        : 'bg-[#9A1C1C] text-[#FAF6EE]'
-                      : 'bg-[#2B2420] text-[#E7D9C3] hover:bg-[#3A312B]'
-                  }`}
-                >
-                  <Utensils className="w-4 h-4" aria-hidden="true" />
-                  <span>Cardápio do Cliente</span>
-                </button>
-    
-                <button
-                  type="button"
-                  onClick={() => {
-                    setModoSistema('loja');
-                    anunciar('Acesso Restrito da Loja selecionado.');
-                  }}
-                  aria-current={modoSistema === 'loja' ? 'page' : undefined}
-                  className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
-                    modoSistema === 'loja'
-                      ? altoContraste
-                        ? 'bg-yellow-400 text-black'
-                        : 'bg-[#C26D1F] text-white'
-                      : 'bg-[#2B2420] text-[#E7D9C3] hover:bg-[#3A312B]'
-                  }`}
-                >
-                  <Lock className="w-4 h-4" aria-hidden="true" />
-                  <span>Acesso Restrito (Loja)</span>
-                </button>
-              </nav>
-            </div>
-          </header>
+    <header className={`${tema.bgHeader} relative z-20 shadow-md`}>
+      <div className="max-w-7xl mx-auto min-h-[88px] px-4 py-3 grid grid-cols-[1fr_auto_1fr] items-center gap-3">
+        <div className="justify-self-start">
+          <LogoLtEspetos className="h-14 sm:h-16 w-auto max-w-[150px] sm:max-w-[190px]" />
+        </div>
+
+        <h1
+          className="text-xl sm:text-2xl font-extrabold tracking-tight text-center"
+          style={{ fontFamily: "'Fraunces', Georgia, serif" }}
+        >
+          {modoSistema === 'cliente' ? 'Cardápio' : 'Painel da Loja'}
+        </h1>
+
+        <div className="justify-self-end">
+          {modoSistema === 'cliente' && (
+            <button
+              type="button"
+              onClick={() => setComandaAberta(true)}
+              aria-label={`Abrir comanda. ${contagemComanda} itens na comanda.`}
+              className={`relative inline-flex items-center justify-center h-11 w-11 rounded-xl border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C26D1F] ${
+                altoContraste
+                  ? 'border-yellow-300 bg-yellow-400 text-black'
+                  : 'border-white/20 bg-white/10 text-[#FAF6EE] hover:bg-white/20'
+              }`}
+            >
+              <Receipt className="h-5 w-5" aria-hidden="true" />
+              {contagemComanda > 0 && (
+                <span className="absolute -top-2 -right-2 min-w-6 h-6 px-1 rounded-full bg-[#C26D1F] text-white text-xs font-extrabold flex items-center justify-center border-2 border-[#181412]">
+                  {contagemComanda > 99 ? '99+' : contagemComanda}
+                </span>
+              )}
+            </button>
+          )}
+        </div>
+      </div>
+    </header>
   );
 }

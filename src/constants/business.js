@@ -2,6 +2,8 @@ export const TOTAL_MESAS = 15;
 
 export const GRUPOS_CARDAPIO = ['Produtos', 'Bebidas', 'Acompanhamentos'];
 
+export const FILTROS_CARDAPIO = ['Todos', ...GRUPOS_CARDAPIO];
+
 export const FORMAS_PAGAMENTO = [
   'Dinheiro',
   'PIX',

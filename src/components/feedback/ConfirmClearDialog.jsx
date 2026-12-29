@@ -11,10 +11,10 @@ export default function ConfirmClearDialog(props) {
             >
               <div className={`w-full max-w-sm rounded-2xl p-6 space-y-4 ${tema.bgCard}`}>
                 <h3 id="titulo-conf-limpar" className="text-lg font-bold">
-                  Limpar toda a comanda?
+                  Remover os itens ainda não enviados?
                 </h3>
                 <p className="text-sm">
-                  Todos os itens adicionados até agora serão removidos do carrinho.
+                  Somente os itens que ainda não foram enviados à cozinha serão removidos. Os pedidos já enviados continuarão registrados na mesa.
                 </p>
                 <div className="flex justify-end gap-2">
                   <button
@@ -29,7 +29,7 @@ export default function ConfirmClearDialog(props) {
                     onClick={() => {
                       setCarrinho([]);
                       setModalConfirmarLimparComanda(false);
-                      mostrarToast('Comanda limpa com sucesso.');
+                      mostrarToast('Itens não enviados removidos. Os pedidos anteriores foram mantidos.');
                     }}
                     className="px-4 py-2 rounded-lg text-sm font-bold bg-[#9A1C1C] text-white"
                   >

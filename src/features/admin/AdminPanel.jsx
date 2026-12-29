@@ -3,8 +3,7 @@ import React from 'react';
 export default function AdminPanel(props) {
   const { Receipt, TrendingUp, Users, altoContraste, dadosSemana, formatarMoeda, tema } = props;
   return (
-    <div
-                    role="tabpanel"
+    <section
                     aria-label="Painel administrativo"
                     className="space-y-6"
                   >
@@ -134,6 +133,6 @@ export default function AdminPanel(props) {
                         </ul>
                       </div>
                     </div>
-                  </div>
+                  </section>
   );
 }

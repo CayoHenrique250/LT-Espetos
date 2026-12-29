@@ -3,7 +3,7 @@ import React from 'react';
 export default function KitchenPanel(props) {
   const { Clock, agora, avancarStatusPedido, calcularTempoDecorrido, formatarHora, pedidos, tema } = props;
   return (
-    <div role="tabpanel" aria-label="Pedidos da cozinha">
+    <section aria-label="Pedidos da cozinha">
                     <h3 className="text-xl font-bold mb-4">
                       Fila da Cozinha (mais antigo para o mais recente)
                     </h3>
@@ -101,6 +101,6 @@ export default function KitchenPanel(props) {
                         ))}
                       </div>
                     )}
-                  </div>
+                  </section>
   );
 }

@@ -4,7 +4,7 @@ export default function WaiterPanel(props) {
   const { Banknote, CreditCard, FORMAS_PAGAMENTO, QrCode, TOTAL_MESAS, altoContraste, anunciar, erroPagamento, formaPagamento, formatarMoeda, mesaSelecionadaGarcom, mesas, pedidosDaMesaSelecionada, setErroPagamento, setFormaPagamento, setMesaSelecionadaGarcom, setValorRecebido, solicitarConfirmacaoFechamentoMesa, tema, totalMesaSelecionada, trocoCalculado, valorRecebido } = props;
   return (
     <div
-                    role="tabpanel"
+                    role="region"
                     aria-label="Baixa de pedidos e mesas"
                     className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start"
                   >
